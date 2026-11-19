@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>게시글 - Community</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="js/config.js"></script>
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="js/common.js"></script>
+</head>
+<body class="hidden-until-auth">
+<main>
+  <div class="card">
+    <div class="post-head">
+      <div class="post-meta" id="boardName"></div>
+      <h2 id="title"></h2>
+      <div class="post-meta" id="meta"></div>
+    </div>
+    <div class="post-body" id="content"></div>
+    <div class="post-actions">
+      <a class="btn" id="listBtn" href="#">목록</a>
+      <a class="btn" id="editBtn" href="#" style="display:none">수정</a>
+      <button class="btn danger" id="delBtn" style="display:none">삭제</button>
+    </div>
+
+    <div class="comments">
+      <h3>댓글 <span id="ccount">0</span></h3>
+      <div id="comments"></div>
+      <form class="comment-form" id="commentForm">
+        <textarea name="content" placeholder="댓글을 입력하세요" maxlength="1000"></textarea>
+        <button class="btn primary" type="submit">등록</button>
+      </form>
+      <div class="msg" id="msg"></div>
+    </div>
+  </div>
+</main>
+<script>
+var postId = qs('id');
+
+function loadComments() {
+  api('GET', '/api/posts/' + postId + '/comments').done(function (list) {
+    $('#ccount').text(list.length);
+    $('#comments').html(list.length ? list.map(function (c) {
+      return '<div class="comment"><div class="who">' + esc(c.authorName) + '<span>' + fmtDateTime(c.createdAt) + '</span>' +
+        (c.canDelete ? ' <button class="btn small danger" data-del="' + c.id + '">삭제</button>' : '') + '</div>' +
+        '<div class="body">' + esc(c.content) + '</div></div>';
+    }).join('') : '<div class="empty">첫 댓글을 남겨보세요.</div>');
+  });
+}
+
+requireLogin(null, function () {
+  api('GET', '/api/posts/' + postId).done(function (p) {
+    document.title = p.title + ' - Community';
+    $('#boardName').text(BOARDS[p.board]);
+    $('#title').text(p.title);
+    $('#meta').text(p.authorName + ' · ' + fmtDateTime(p.createdAt) + ' · 조회 ' + p.viewCount);
+    $('#content').text(p.content);
+    $('#listBtn').attr('href', 'board.html?board=' + p.board);
+    if (p.mine) $('#editBtn').attr('href', 'write.html?id=' + p.id).show();
+    if (p.canDelete) $('#delBtn').show();
+    $('#delBtn').on('click', function () {
+      if (!confirm('이 글을 삭제할까요?')) return;
+      api('DELETE', '/api/posts/' + p.id).done(function () { location.href = 'board.html?board=' + p.board; })
+        .fail(function (xhr) { alert(errMsg(xhr)); });
+    });
+    loadComments();
+  }).fail(function (xhr) {
+    if (xhr.status !== 401) { alert(errMsg(xhr)); location.href = 'index.html'; }
+  });
+});
+
+$('#commentForm').on('submit', function (e) {
+  e.preventDefault();
+  var ta = this.content;
+  if (!ta.value.trim()) return $('#msg').text('댓글 내용을 입력하세요.');
+  api('POST', '/api/posts/' + postId + '/comments', { content: ta.value })
+    .done(function () { ta.value = ''; $('#msg').text(''); loadComments(); })
+    .fail(function (xhr) { $('#msg').text(errMsg(xhr)); });
+});
+
+$('#comments').on('click', '[data-del]', function () {
+  if (!confirm('댓글을 삭제할까요?')) return;
+  api('DELETE', '/api/comments/' + $(this).data('del')).done(loadComments)
+    .fail(function (xhr) { alert(errMsg(xhr)); });
+});
+</script>
+</body>
+</html>

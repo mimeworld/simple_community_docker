@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>글쓰기 - Community</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="js/config.js"></script>
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="js/common.js"></script>
+</head>
+<body class="hidden-until-auth">
+<main>
+  <div class="card">
+    <h2 id="pageTitle">글쓰기</h2>
+    <form id="form">
+      <label>게시판</label>
+      <select name="board" id="boardSel"></select>
+      <label>제목</label>
+      <input type="text" name="title" maxlength="200" required>
+      <label>내용</label>
+      <textarea name="content" required></textarea>
+      <div class="msg" id="msg"></div>
+      <div class="form-actions">
+        <button class="btn primary" type="submit">저장</button>
+        <a class="btn" href="javascript:history.back()">취소</a>
+      </div>
+    </form>
+  </div>
+</main>
+<script>
+var editId = qs('id');   // 있으면 수정 모드
+
+requireLogin(null, function () {
+  var $sel = $('#boardSel');
+  $.each(BOARDS, function (k, v) {
+    if (k === 'NOTICE' && App.user.role !== 'ADMIN') return;   // 공지는 관리자만
+    $sel.append('<option value="' + k + '">' + v + '</option>');
+  });
+  var b = qs('board'); if (b && $sel.find('option[value=' + b + ']').length) $sel.val(b);
+
+  if (editId) {
+    $('#pageTitle').text('글 수정');
+    api('GET', '/api/posts/' + editId + '/edit').done(function (p) {
+      if (!p.mine) { alert('본인이 작성한 글만 수정할 수 있습니다.'); return history.back(); }
+      $sel.empty().append('<option value="' + p.board + '">' + BOARDS[p.board] + '</option>').prop('disabled', true);
+      var f = $('#form')[0]; f.title.value = p.title; f.content.value = p.content;
+    }).fail(function (xhr) { alert(errMsg(xhr)); history.back(); });
+  }
+});
+
+$('#form').on('submit', function (e) {
+  e.preventDefault();
+  var f = this, body = { board: $('#boardSel').val(), title: f.title.value.trim(), content: f.content.value };
+  if (!body.title || !body.content.trim()) return $('#msg').text('제목과 내용을 입력하세요.');
+  var req = editId ? api('PUT', '/api/posts/' + editId, body) : api('POST', '/api/posts', body);
+  req.done(function (p) { location.href = 'post.html?id=' + p.id; })
+     .fail(function (xhr) { $('#msg').text(errMsg(xhr)); });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>게시판 - Community</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="js/config.js"></script>
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="js/common.js"></script>
+</head>
+<body class="hidden-until-auth">
+<main>
+  <div class="board-tabs" id="boardTabs"></div>
+  <div class="card">
+    <h2 id="boardTitle"></h2>
+    <table class="list">
+      <thead><tr><th style="width:60px">번호</th><th>제목</th><th style="width:110px">작성자</th><th style="width:100px">작성일</th><th style="width:60px">조회</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="pager" id="pager"></div>
+    <div class="toolbar"><a class="btn primary" id="writeBtn" href="#">글쓰기</a></div>
+  </div>
+</main>
+<script>
+var board = BOARDS[qs('board')] ? qs('board') : 'NOTICE';
+
+function load(page) {
+  api('GET', '/api/posts?board=' + board + '&page=' + page + '&size=10').done(function (res) {
+    if (!res.content.length) {
+      $('#rows').html('<tr><td colspan="5" class="empty">등록된 글이 없습니다.</td></tr>');
+    } else {
+      var no = res.totalElements - res.page * res.size;
+      $('#rows').html(res.content.map(function (p, i) {
+        return '<tr><td>' + (no - i) + '</td>' +
+          '<td class="title"><a href="post.html?id=' + p.id + '">' + esc(p.title) + '</a>' +
+          (p.commentCount ? '<span class="cnt">[' + p.commentCount + ']</span>' : '') + '</td>' +
+          '<td>' + esc(p.authorName) + '</td><td>' + fmtDate(p.createdAt) + '</td><td>' + p.viewCount + '</td></tr>';
+      }).join(''));
+    }
+    renderPager($('#pager'), res, load);
+  });
+}
+
+requireLogin(board, function () {
+  var tabs = '';
+  $.each(BOARDS, function (k, v) { tabs += '<a href="board.html?board=' + k + '" class="' + (k === board ? 'active' : '') + '">' + v + '</a>'; });
+  $('#boardTabs').html(tabs);
+  $('#boardTitle').text(BOARDS[board]);
+  $('#writeBtn').attr('href', 'write.html?board=' + board);
+  if (board === 'NOTICE' && App.user.role !== 'ADMIN') $('#writeBtn').hide();   // 공지는 관리자만
+  load(0);
+});
+</script>
+</body>
+</html>

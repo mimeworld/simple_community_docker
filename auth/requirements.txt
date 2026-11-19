@@ -1,0 +1,14 @@
+# FastAPI 기반 웹 프레임워크
+fastapi==0.115.5
+
+# ASGI 서버 (FastAPI 실행용)
+uvicorn[standard]==0.32.1
+
+# Redis 클라이언트 (세션 저장소)
+pymysql==1.1.1
+
+# MariaDB/MySQL 연결용
+redis==5.2.0
+
+#패스워드 암호화용
+bcrypt==4.2.1

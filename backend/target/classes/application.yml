@@ -1,0 +1,24 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:community}?useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=UTF-8&serverTimezone=Asia/Seoul
+    username: ${DB_USER:community}
+    password: ${DB_PASSWORD:community}
+  jpa:
+    hibernate:
+      ddl-auto: none        # 스키마는 db/init.sql 로 관리
+    open-in-view: false
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+app:
+  session:
+    cookie-name: ${SESSION_COOKIE:SESSION_ID}
+    prefix: ${SESSION_PREFIX:session:}
+  cors:
+    # 프론트(Apache) 주소. 쉼표로 여러 개 가능
+    allowed-origins: ${CORS_ORIGINS:http://localhost}

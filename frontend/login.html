@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>로그인 - Community</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="js/config.js"></script>
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="js/common.js"></script>
+</head>
+<body>
+<div class="auth-wrap">
+  <h1>Community</h1>
+  <div class="card">
+    <div class="tabs">
+      <button class="active" data-tab="login">로그인</button>
+      <button data-tab="register">회원가입</button>
+    </div>
+
+    <form id="loginForm">
+      <label>아이디</label><input type="text" name="username" autocomplete="username" required>
+      <label>비밀번호</label><input type="password" name="password" autocomplete="current-password" required>
+      <button class="btn primary" type="submit">로그인</button>
+    </form>
+
+    <form id="registerForm" style="display:none">
+      <label>아이디 (영문/숫자/_ 4~20자)</label><input type="text" name="username" autocomplete="username" required>
+      <label>비밀번호 (6자 이상)</label><input type="password" name="password" autocomplete="new-password" required>
+      <label>비밀번호 확인</label><input type="password" name="password2" autocomplete="new-password" required>
+      <label>닉네임 (2~20자)</label><input type="text" name="nickname" required>
+      <button class="btn primary" type="submit">회원가입</button>
+    </form>
+    <div class="msg" id="msg"></div>
+  </div>
+</div>
+
+<script>
+
+function msg(text, ok) { $('#msg').text(text).toggleClass('ok', !!ok); }
+
+// 이미 로그인이 된 상태면 바로 index.html로 이동한다. /auth/me로 GET 요청을 보냈을때 성공 응답이 오면 로그인이 되었다고 판단한다.
+authApi('GET', '/auth/me').done(function () { location.replace('index.html'); });
+
+$('.tabs button').on('click', function () {
+  var tab = $(this).data('tab');
+  $('.tabs button').removeClass('active'); $(this).addClass('active');
+  $('#loginForm').toggle(tab === 'login'); $('#registerForm').toggle(tab === 'register');
+  msg('');
+});
+
+// 로그인 폼 제출은 AJAX를 통해 /auth/login에 POST 요청을 보낸다.
+$('#loginForm').on('submit', function (e) {
+  e.preventDefault(); // 페이지 새로고침 차단해서 현재 페이지를 유지한다.
+  var f = this;
+  //jQuery의 $.ajax()는 성공하면 .done() 블록을, 실패하면 .fail() 블록을 실행한다.
+  authApi('POST', '/auth/login', { username: f.username.value.trim(), password: f.password.value })
+    .done(function () { location.href = 'index.html'; })
+    .fail(function (xhr) { msg(errMsg(xhr)); }); //로그인 실패시에는 errMsg(xhr) 메시지를 #msg 에 표시한다.
+});
+
+// 회원가입 폼 제출은 비밀번호 확인 후 AJAX를 통해 /auth/register에 POST 요청을 보낸다.
+// 요청은 common.js 의 authApi() → api() → $.ajax 를 거치며, config.js 의 AUTH_BASE 가 '' 이므로 같은 origin 의 /auth/login 상대경로로 전송된다.
+$('#registerForm').on('submit', function (e) {
+  e.preventDefault(); // 페이지 새로고침 차단해서 현재 페이지를 유지한다.
+  var f = this;
+  if (f.password.value !== f.password2.value) { return msg('비밀번호가 일치하지 않습니다.'); }
+  authApi('POST', '/auth/register', {
+    username: f.username.value.trim(), password: f.password.value, nickname: f.nickname.value.trim()
+    //jQuery의 $.ajax()는 성공하면 .done() 블록을, 실패하면 .fail() 블록을 실행한다.
+  }).done(function () {
+    f.reset();
+    $('.tabs button[data-tab=login]').click();
+    msg('회원가입이 완료되었습니다. 로그인해 주세요.', true);
+  }).fail(function (xhr) { msg(errMsg(xhr)); });//회원가입 실패시에는 errMsg(xhr) 메시지를 #msg 에 표시한다.
+});
+</script>
+</body>
+</html>

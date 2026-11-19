@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>내 정보 - Community</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="js/config.js"></script>
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="js/common.js"></script>
+</head>
+<body class="hidden-until-auth">
+<main style="max-width:520px">
+  <div class="card">
+    <h2>내 정보</h2>
+    <form id="infoForm">
+      <label>아이디</label>
+      <input type="text" id="username" disabled>
+      <label>닉네임 (2~20자)</label>
+      <input type="text" name="nickname" maxlength="20" required>
+      <div class="msg" id="infoMsg"></div>
+      <div class="form-actions"><button class="btn primary" type="submit">닉네임 저장</button></div>
+    </form>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h2>비밀번호 변경</h2>
+    <form id="pwForm">
+      <label>현재 비밀번호</label>
+      <input type="password" name="current" autocomplete="current-password" required>
+      <label>새 비밀번호 (6자 이상)</label>
+      <input type="password" name="next" autocomplete="new-password" required>
+      <label>새 비밀번호 확인</label>
+      <input type="password" name="next2" autocomplete="new-password" required>
+      <div class="msg" id="pwMsg"></div>
+      <div class="form-actions"><button class="btn primary" type="submit">비밀번호 변경</button></div>
+    </form>
+  </div>
+</main>
+<script>
+function show(sel, text, ok) { $(sel).text(text).toggleClass('ok', !!ok); }
+
+requireLogin('PROFILE', function () {
+  $('#username').val(App.user.username);
+  $('#infoForm')[0].nickname.value = App.user.nickname;
+});
+
+$('#infoForm').on('submit', function (e) {
+  e.preventDefault();
+  authApi('PUT', '/auth/me', { nickname: this.nickname.value.trim() })
+    .done(function (u) {
+      App.user = u;
+      $('header.top .user').contents().first()[0].textContent = u.nickname + (u.role === 'ADMIN' ? ' (관리자)' : '');
+      show('#infoMsg', '저장되었습니다. 이전에 쓴 글/댓글/일정의 작성자 이름도 함께 변경됩니다.', true);
+    })
+    .fail(function (xhr) { show('#infoMsg', errMsg(xhr)); });
+});
+
+$('#pwForm').on('submit', function (e) {
+  e.preventDefault();
+  var f = this;
+  if (f.next.value !== f.next2.value) return show('#pwMsg', '새 비밀번호가 일치하지 않습니다.');
+  authApi('PUT', '/auth/password', { current_password: f.current.value, new_password: f.next.value })
+    .done(function () {
+      // 서버가 모든 세션을 삭제했으므로 안내 후 로그인 화면으로 이동
+      f.reset(); show('#pwMsg', '비밀번호가 변경되었습니다. 다시 로그인해 주세요.', true);
+      setTimeout(goLogin, 1500);
+    })
+    .fail(function (xhr) { show('#pwMsg', errMsg(xhr)); });
+});
+</script>
+</body>
+</html>
