@@ -9,9 +9,9 @@
     <relativePath/>
   </parent>
   <groupId>com.community</groupId>
-  <artifactId>community_back</artifactId>
+  <artifactId>community-back</artifactId>
   <version>0.0.1</version>
-  <name>community_back</name>
+  <name>community-back</name>
   <properties>
     <java.version>17</java.version>
   </properties>

@@ -1,4 +1,4 @@
-# community_back : Spring Boot (게시판/댓글/일정 API). backend_pool 에 3대(community_back_1~3)로 띄움
+# community-back : Spring Boot (게시판/댓글/일정 API). backend_pool 에 3대(community-back-1~3)로 띄움
 FROM maven:3.9-eclipse-temurin-17 AS build
 WORKDIR /build
 COPY pom.xml .
@@ -10,7 +10,7 @@ FROM eclipse-temurin:17-jre
 WORKDIR /app
 COPY --from=build /build/target/*.jar app.jar
 ENV TZ=Asia/Seoul \
-    DB_HOST=community_mysql \
-    REDIS_HOST=community_redis
+    DB_HOST=community-mysql \
+    REDIS_HOST=community-redis
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]

@@ -39,7 +39,7 @@ function renderHeader(active) {
   });
   nav += '<a href="calendar.html" class="' + (active === 'CAL' ? 'active' : '') + '">일정</a>';
   $('body').prepend(
-    '<header class="top"><div class="inner"><a class="logo" href="index.html">Community</a>' +
+    '<header class="top"><div class="inner"><a class="logo" href="index.html">Simple Community</a>' +
     '<nav>' + nav + '</nav>' +
     '<div class="user">' + esc(App.user.nickname) + (App.user.role === 'ADMIN' ? ' (관리자)' : '') +
     ' <a class="btn small" href="profile.html">내 정보</a>' +

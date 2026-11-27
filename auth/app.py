@@ -9,7 +9,8 @@ import logging
 import os
 import re
 import secrets
-from contextlib import contextmanager
+import time
+from contextlib import asynccontextmanager, contextmanager
 
 import bcrypt
 import pymysql
@@ -21,11 +22,15 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 # 데이터베이스 (MYSQL) 서버 지정
+# DB 패스워드는 기본값이 없으며 환경변수로 반드시 넘겨주어야한다. 만약 없으면 시작 단계에서 바로 종료된다.
+DB_PASSWORD = os.getenv("DB_PASSWORD")
+if not DB_PASSWORD:
+    raise RuntimeError("DB_PASSWORD 환경변수가 필요합니다. (예: docker run -e DB_PASSWORD=...)")
 DB = dict(
     host=os.getenv("DB_HOST", "localhost"),
     port=int(os.getenv("DB_PORT", "3306")),
     user=os.getenv("DB_USER", "community"),
-    password=os.getenv("DB_PASSWORD", "community"),
+    password=DB_PASSWORD,
     database=os.getenv("DB_NAME", "community"),
     charset="utf8mb4",
     cursorclass=pymysql.cursors.DictCursor,
@@ -35,6 +40,15 @@ COOKIE_NAME = os.getenv("SESSION_COOKIE", "SESSION_ID") # 세션 생성을 위�
 SESSION_PREFIX = os.getenv("SESSION_PREFIX", "session:") # Redis에 실제 세션 데이터를 저장할 때 사용하는 Key 접두사를 지정한다.
 USER_SESSIONS_PREFIX = os.getenv("USER_SESSIONS_PREFIX", "user_sessions:")  # 사용자별 세션 ID 목록을 Redis의 Set 자료구조를 통해 관리한다.
 SESSION_TTL = int(os.getenv("SESSION_TTL_SECONDS", str(60 * 60 * 24 * 7))) #세션의 유지 시간은 7일이다.
+USERNAME_RE = r"[A-Za-z0-9_]{4,20}"  # 아이디 규칙 (회원가입과 관리자 계정 생성에 공통 사용)
+
+# 최초 관리자 계정은 컨테이너 실행 시 환경변수로 받아 시작할 때 생성한다.
+# ADMIN_USERNAME / ADMIN_PASSWORD 가 모두 있을 때만 동작하며 같은 아이디가 이미 존재하면 아무것도 바꾸지 않는다.
+ADMIN_USERNAME = os.getenv("ADMIN_USERNAME")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD")
+ADMIN_NICKNAME = os.getenv("ADMIN_NICKNAME", "관리자")
+ADMIN_RETRIES = 30      # MySQL이 준비될 때까지 최대 30회
+ADMIN_RETRY_DELAY = 2   # 재시도 간격은 60초
 
 # Redis 서버 지정
 r = redis.Redis(
@@ -45,12 +59,19 @@ r = redis.Redis(
 
 log = logging.getLogger("uvicorn.error")
 
+# 서버가 요청을 받기 전에 관리자 계정을 준비한다.
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    ensure_admin()
+    yield
+
+
 # 문서 UI는 끈다.
-app = FastAPI(title="community_auth", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="community-auth", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
 # 에러 처리 코드
-# 프론트엔드는 응답 JSON 의 'message' 부분만 읽기 때문에 모든 에러를 {"message": ...} 형식으로 통일해서 작성한다.
+# 프론트엔드는 응답 JSON 의 'message' 부분만 읽기 때문에 모든 에러를 {"message": ...}형식으로 통일해서 작성한다.
 class ApiError(Exception):
     def __init__(self, status: int, message: str):
         self.status, self.message = status, message
@@ -122,6 +143,43 @@ def check_nickname(nickname: str):
     if not 2 <= len(nickname) <= 20:
         raise ApiError(400, "닉네임은 2~20자로 입력하세요.")
 
+# 환경변수로 받은 관리자 계정을 만드는 코드
+def ensure_admin():
+    if not ADMIN_USERNAME or not ADMIN_PASSWORD:
+        log.info("ADMIN_USERNAME / ADMIN_PASSWORD 가 없어 관리자 계정을 만들지 않습니다.")
+        return
+    if not re.fullmatch(USERNAME_RE, ADMIN_USERNAME):
+        raise RuntimeError("ADMIN_USERNAME 은 영문/숫자/_ 4~20자여야 합니다.")
+    if not 6 <= len(ADMIN_PASSWORD) <= 50:
+        raise RuntimeError("ADMIN_PASSWORD 는 6~50자여야 합니다.")
+    if not 2 <= len(ADMIN_NICKNAME) <= 20:
+        raise RuntimeError("ADMIN_NICKNAME 은 2~20자여야 합니다.")
+
+    for attempt in range(1, ADMIN_RETRIES + 1):
+        try:
+            with db() as conn, conn.cursor() as cur:
+                cur.execute("SELECT role FROM users WHERE username=%s", (ADMIN_USERNAME,))
+                row = cur.fetchone()
+                if row:  # 동일한 계정이 이미 존재하면 계정을 덮어쓰지 않는다.
+                    if row["role"] != "ADMIN":
+                        log.warning("'%s' 아이디가 이미 일반 사용자로 존재해 관리자 계정을 만들지 않았습니다.", ADMIN_USERNAME)
+                    else:
+                        log.info("관리자 계정 '%s' 이(가) 이미 있습니다.", ADMIN_USERNAME)
+                    return
+                try:
+                    cur.execute(
+                        "INSERT INTO users (username, password_hash, nickname, role) VALUES (%s,%s,%s,'ADMIN')",
+                        (ADMIN_USERNAME, hash_pw(ADMIN_PASSWORD), ADMIN_NICKNAME),
+                    )
+                    log.info("관리자 계정 '%s' 을(를) 생성했습니다.", ADMIN_USERNAME)
+                except pymysql.err.IntegrityError:
+                    pass 
+            return
+        except pymysql.MySQLError as e:  # 만약 DB에 접속이 불가능하거나 테이블이 없다면 MySQL이 초기화가 끝날 때까지 재시도하고 그래도 안되면 에러 메시지를 출력한다.
+            log.warning("DB 준비 대기 중 (%d/%d): %s", attempt, ADMIN_RETRIES, e)
+            time.sleep(ADMIN_RETRY_DELAY)
+    raise RuntimeError("DB 에 연결하지 못해 관리자 계정을 만들 수 없습니다. DB 주소와 DB_PASSWORD 를 확인하세요.")
+
 
 #쿠키의 SESSION_ID로 Redis 세션을 조회
 def require_session(request: Request):
@@ -137,7 +195,7 @@ def require_session(request: Request):
 @app.post("/auth/register", status_code=201)
 def register(d: RegisterBody):
     username, password, nickname = d.username, d.password, d.nickname.strip()
-    if not re.fullmatch(r"[A-Za-z0-9_]{4,20}", username):
+    if not re.fullmatch(USERNAME_RE, username):
         raise ApiError(400, "아이디는 영문/숫자/_ 4~20자로 입력하세요.")
     if not 6 <= len(password) <= 50:
         raise ApiError(400, "비밀번호는 6~50자로 입력하세요.")

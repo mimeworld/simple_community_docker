@@ -53,7 +53,5 @@ CREATE TABLE IF NOT EXISTS event_dates (
   CONSTRAINT fk_event_dates_event FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
--- 초기 관리자 계정을 생성하며 최초 기동 시 1회 생성된다. 계정명은 admin 계정 패스워드는 admin1234 (bcrypt로 해시됨)
-INSERT INTO users (username, password_hash, nickname, role)
-VALUES ('admin', '$2b$12$DYdN7h/7xdbrLX7vn.AnoOgxpkIcYcTTg3Oo5zmjDUc6x4pzE.WrG', '관리자', 'ADMIN')
-ON DUPLICATE KEY UPDATE username = username;
+-- 관리자 계정은 auth 컨테이너가 시작할 때 ADMIN_USERNAME / ADMIN_PASSWORD 환경변수로 생성한다.
+ 

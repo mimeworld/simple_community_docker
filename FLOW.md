@@ -10,9 +10,9 @@
    │  api(method, url, data)  →  $.ajax (JSON, 쿠키 SESSION_ID 자동 첨부)
    ▼
 proxy (nginx :80)
-   ├─ /auth/ → community_auth (FastAPI :8000)          ← 로그인·세션 담당
+   ├─ /auth/ → community-auth (FastAPI :8000)          ← 로그인·세션 담당
    ├─ /api/  → backend_pool (Spring :8080 × 3, 라운드로빈 / 장애 서버는 건너뜀)
-   └─ /      → community_front (Apache, 정적 파일)
+   └─ /      → community-front (Apache, 정적 파일)
    ▼
 Spring 백엔드 (/api/**)
    1) SessionInterceptor   쿠키 SESSION_ID → Redis "session:{id}" 조회
@@ -195,4 +195,4 @@ events(id, title, description, author_id, author_name, created_at)
 event_dates(event_id → events.id [CASCADE], event_date)   PK(event_id, event_date)
 ```
 - 글/댓글/일정은 작성자의 `id` 와 `닉네임`을 **직접 복사해서** 저장한다(조인 없이 표시). 닉네임이 바뀌면 auth 서비스가 `author_name` 을 일괄 수정한다.
-- 테이블은 Spring 이 만들지 않는다(`ddl-auto: none`). 최초 기동 시 `init.sql` 이 만들고 관리자 계정(`admin`)도 1회 생성한다.
+- 테이블은 Spring 이 만들지 않는다(`ddl-auto: none`). 최초 기동 시 `init.sql` 이 만든다. 관리자 계정은 `init.sql` 이 아니라 auth 컨테이너가 시작할 때 `ADMIN_USERNAME`/`ADMIN_PASSWORD` 환경변수로 생성한다(이미 있으면 그대로 둠).

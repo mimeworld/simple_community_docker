@@ -6,10 +6,10 @@
 
 | 컨테이너 | 기술 | 포트 | 역할 |
 |---|---|---|---|
-| community_front | Apache httpd | 80 | 정적 HTML/JS/CSS 서빙 |
-| community_auth (로그인) | FastAPI | 8000 | 회원가입/로그인/로그아웃/내 정보/비밀번호 변경. Redis 세션 생성 |
-| community_back_1~3 (백엔드) | Spring Boot | 8080 | 게시글/댓글/일정. Redis 세션을 읽어 인증 |
-| community_mysql / community_redis | - | 3306 / 6379 | 내부 전용 (외부 노출 없음) |
+| community-front | Apache httpd | 80 | 정적 HTML/JS/CSS 서빙 |
+| community-auth (로그인) | FastAPI | 8000 | 회원가입/로그인/로그아웃/내 정보/비밀번호 변경. Redis 세션 생성 |
+| community-back-1~3 (백엔드) | Spring Boot | 8080 | 게시글/댓글/일정. Redis 세션을 읽어 인증 |
+| community-mysql / community-redis | - | 3306 / 6379 | 내부 전용 (외부 노출 없음) |
 
 - 인증 방식: 로그인 시 FastAPI가 `SESSION_ID` 쿠키(HttpOnly, SameSite=Lax, path=/, 7일)를 발급하고 Redis에 `session:{id}` 저장. Spring은 같은 Redis를 조회(`SessionInterceptor`)하므로 sticky session 불필요. 발급·이동·삭제 흐름 전체는 **[SESSION.md](SESSION.md)** 참고.
 - Spring의 `/api/**`는 전부 세션 인터셉터 적용 → 미로그인 시 `401 {"message":"로그인이 필요합니다."}`. (공개 엔드포인트 없음)

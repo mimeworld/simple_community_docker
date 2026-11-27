@@ -31,6 +31,7 @@ public class PostService {
         this.commentRepository = commentRepository;
     }
 
+    //게시글 목록 로직
     @Transactional(readOnly = true)
     public PageResponse<PostSummary> list(Board board, int page, int size) { // 게시판 종류(board), 페이지 번호(page), 페이지당 게시글 수(size)를 받아 커스텀 페이징 응답 객체(PageResponse)로 감싼 게시글 요약 목록(PostSummary)을 반환한다.
         int safeSize = Math.min(Math.max(size, 1), 50); // 목록은 최대 50개 까지 제한
@@ -95,7 +96,6 @@ public class PostService {
         Post post = find(id);
         if (!post.getAuthorId().equals(user.userId()) && !user.isAdmin()) {
             throw ApiException.forbidden("본인이 작성한 글만 삭제할 수 있습니다."); // 작성자 본인 또는 관리자만 삭제가 가능하다.
-        }
         }
         postRepository.delete(post); //해당 게시글을 삭제한다.
     }

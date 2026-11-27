@@ -1,54 +1,56 @@
 #!/usr/bin/env bash
-# VM 배포 (docker compose 미사용, docker run 방식)
-# 사용: ./deploy.sh            (프로젝트 폴더 안에서 실행. 비밀번호는 ssh 가 물어봅니다)
-#       ./deploy.sh --reset-db  DB 볼륨까지 삭제 후 init.sql 로 초기화
-# 동작: 소스를 VM 으로 rsync -> VM 에서 이미지 빌드 -> 컨테이너를 순서대로 재생성
+# 이미지 빌드 + 컨테이너 실행만 수행 (이미 같은 이름의 컨테이너가 있으면 먼저 ./undeploy.sh)
+# 모든 컨테이너/이미지 이름은 community- 접두사.
+#
+# 실서비스용: 패스워드는 스크립트에 쓰지 않고 실행 전에 환경변수로 넘긴다. (기본값 없음, 없으면 즉시 종료)
+#   export MYSQL_ROOT_PASSWORD='...'   # MySQL root
+#   export DB_PASSWORD='...'           # 앱용 DB 계정 (MySQL / auth / back 이 같은 값을 사용)
+#   export ADMIN_USERNAME='...' ADMIN_PASSWORD='...'   # (선택) 최초 관리자 계정. 이미 있으면 무시됨
+#   ./deploy.sh
+cd "$(dirname "$0")" || exit 1
 set -e
-VM=test@192.168.192.131
-DIR=community
-RESET_DB=0
-[ "$1" = "--reset-db" ] && RESET_DB=1
-
-rsync -az --delete --exclude '.git' --exclude '__pycache__' --exclude 'target' --exclude '.env' ./ $VM:$DIR/
-
-ssh -t $VM "RESET_DB=$RESET_DB DIR=$DIR bash -s" <<'REMOTE'
-set -e
-cd "$DIR"
-D=docker; $D ps >/dev/null 2>&1 || D="sudo docker"
-
-ENV_APP="-e DB_HOST=community_mysql -e DB_USER=community -e DB_PASSWORD=community -e DB_NAME=community -e REDIS_HOST=community_redis"
+: "${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD 환경변수가 필요합니다}"
+: "${DB_PASSWORD:?DB_PASSWORD 환경변수가 필요합니다}"
+# 값 없이 '-e NAME' 으로 넘기면 현재 셸의 값이 그대로 전달되므로 명령행(ps)에 패스워드가 노출되지 않는다.
+export MYSQL_ROOT_PASSWORD DB_PASSWORD
 
 # --- 이미지 빌드
-$D build -t community_mysql ./mysql
-$D build -t community_redis ./redis
-$D build -t community_auth  ./auth
-$D build -t community_back  ./backend
-$D build -t community_front ./frontend
-$D build -t community_proxy ./proxy
+docker build -t community-mysql ./mysql
+docker build -t community-redis ./redis
+docker build -t community-auth  ./auth
+docker build -t community-back  ./backend
+docker build -t community-front ./frontend
+docker build -t community-proxy ./proxy
 
-# --- 기존 컨테이너 삭제 (DB 볼륨은 유지)
-$D rm -f community_proxy community_front community_back_1 community_back_2 community_back_3 \
-         community_auth community_redis community_mysql 2>/dev/null || true
-$D network inspect community_net >/dev/null 2>&1 || $D network create community_net
-if [ "$RESET_DB" = "1" ]; then $D volume rm community_mysql_data 2>/dev/null || true; fi
-$D volume inspect community_mysql_data >/dev/null 2>&1 || $D volume create community_mysql_data
+# --- 네트워크 (run 의 --network 에 필요)
+docker network create community-net 2>/dev/null || true
 
-# --- 실행 (순서 중요: DB/Redis -> auth/back/front -> proxy 마지막)
-$D run -d --name community_mysql --network community_net \
-  -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=community -e MYSQL_USER=community -e MYSQL_PASSWORD=community \
-  -v community_mysql_data:/var/lib/mysql --restart unless-stopped community_mysql
-$D run -d --name community_redis --network community_net --restart unless-stopped community_redis
+# --- 컨테이너 실행 (mysql/redis -> auth/back/front -> proxy 마지막)
+docker run -d --name community-mysql --network community-net \
+  -e MYSQL_ROOT_PASSWORD -e MYSQL_DATABASE=community \
+  -e MYSQL_USER=community -e MYSQL_PASSWORD="$DB_PASSWORD" \
+  -v community-mysql-data:/var/lib/mysql \
+  --restart unless-stopped community-mysql
 
-echo "mysql 준비 대기..."
-until [ "$($D inspect -f '{{.State.Health.Status}}' community_mysql)" = "healthy" ]; do sleep 2; done
+docker run -d --name community-redis --network community-net \
+  --restart unless-stopped community-redis
 
-$D run -d --name community_auth --network community_net $ENV_APP --restart unless-stopped community_auth
+docker run -d --name community-auth --network community-net \
+  -e DB_HOST=community-mysql -e DB_USER=community -e DB_PASSWORD -e DB_NAME=community \
+  -e REDIS_HOST=community-redis \
+  -e ADMIN_USERNAME -e ADMIN_PASSWORD -e ADMIN_NICKNAME \
+  --restart unless-stopped community-auth
+
 for i in 1 2 3; do
-  $D run -d --name community_back_$i --network community_net $ENV_APP --restart unless-stopped community_back
+  docker run -d --name community-back-$i --network community-net \
+    -e DB_HOST=community-mysql -e DB_USER=community -e DB_PASSWORD -e DB_NAME=community \
+    -e REDIS_HOST=community-redis \
+    --restart unless-stopped community-back
 done
-$D run -d --name community_front --network community_net --restart unless-stopped community_front
-$D run -d --name community_proxy --network community_net -p 80:80 --restart unless-stopped community_proxy
 
-$D ps --filter network=community_net
-REMOTE
-echo "접속: http://192.168.192.131   (Spring Boot 기동에 약 40초 걸림)"
+docker run -d --name community-front --network community-net \
+  --restart unless-stopped community-front
+
+docker run -d --name community-proxy --network community-net \
+  -p 80:80 \
+  --restart unless-stopped community-proxy

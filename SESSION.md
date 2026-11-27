@@ -7,10 +7,10 @@
 | 구성 요소 | 세션에서 하는 일 |
 |---|---|
 | 브라우저 | `SESSION_ID` 쿠키만 보관 (사용자 정보는 들고 있지 않음) |
-| community_proxy (nginx) | `/auth/` → auth, `/api/` → back 3대(라운드로빈). 쿠키는 그대로 통과시킴 |
-| community_auth (FastAPI) | **세션을 만들고(login), 연장하고(me), 수정하고(닉네임), 지운다(logout/비밀번호 변경)** |
-| community_back_1~3 (Spring) | 쿠키로 Redis 를 **조회만** 한다. 만들거나 지우거나 만료를 연장하지 않는다 |
-| community_redis | 세션의 유일한 저장소. 모든 서버가 같은 Redis 를 본다 |
+| community-proxy (nginx) | `/auth/` → auth, `/api/` → back 3대(라운드로빈). 쿠키는 그대로 통과시킴 |
+| community-auth (FastAPI) | **세션을 만들고(login), 연장하고(me), 수정하고(닉네임), 지운다(logout/비밀번호 변경)** |
+| community-back-1~3 (Spring) | 쿠키로 Redis 를 **조회만** 한다. 만들거나 지우거나 만료를 연장하지 않는다 |
+| community-redis | 세션의 유일한 저장소. 모든 서버가 같은 Redis 를 본다 |
 
 ## 2. Redis 에 저장되는 것과 쿠키
 
@@ -26,7 +26,7 @@
 ## 3. 로그인: 세션 발급
 
 ```
-브라우저 ──POST /auth/login {username,password}──▶ proxy ──▶ community_auth
+브라우저 ──POST /auth/login {username,password}──▶ proxy ──▶ community-auth
   1) MySQL users 조회 + bcrypt 검증 (실패 시 401, 세션 만들지 않음)
   2) sid = token_urlsafe(32)
   3) Redis  SETEX session:{sid} 7일 {user_id,username,nickname,role}
@@ -40,17 +40,17 @@
 세션이 서버 메모리가 아니라 Redis 에 있으므로 요청이 어느 서버로 가도 같은 로그인 상태가 유지된다 (sticky session 불필요).
 
 ```
-GET /api/posts ──▶ proxy ──라운드로빈──▶ community_back_1 ─┐
-GET /api/posts ──▶ proxy ──라운드로빈──▶ community_back_2 ─┼─ Redis GET session:{쿠키 sid}
-GET /api/posts ──▶ proxy ──라운드로빈──▶ community_back_3 ─┘   있음 → 사용자 정보로 처리
+GET /api/posts ──▶ proxy ──라운드로빈──▶ community-back-1 ─┐
+GET /api/posts ──▶ proxy ──라운드로빈──▶ community-back-2 ─┼─ Redis GET session:{쿠키 sid}
+GET /api/posts ──▶ proxy ──라운드로빈──▶ community-back-3 ─┘   있음 → 사용자 정보로 처리
                                                               없음/파싱 실패 → 401
 ```
 
 | 요청 | 처리 서버 | Redis 동작 |
 |---|---|---|
 | `/api/**` (게시글·댓글·일정) | back_1~3 중 하나 (매번 다를 수 있음) | `GET session:{sid}` 만 수행 |
-| `/auth/me` | community_auth | `GET` 후 `EXPIRE session:{sid}`, `EXPIRE user_sessions:{uid}` (슬라이딩 만료 7일 재연장) |
-| `/auth/**` 그 외 | community_auth | 아래 5절 |
+| `/auth/me` | community-auth | `GET` 후 `EXPIRE session:{sid}`, `EXPIRE user_sessions:{uid}` (슬라이딩 만료 7일 재연장) |
+| `/auth/**` 그 외 | community-auth | 아래 5절 |
 
 - 만료 연장은 auth 의 `/auth/me` 만 한다. 프론트는 페이지를 열 때마다 `requireLogin()` 으로 `/auth/me` 를 부르므로, 7일 안에 한 번이라도 페이지를 열면 계속 유지된다.
 - 처리한 back 서버는 응답 헤더 `X-Upstream` 으로 확인할 수 있다.
@@ -78,9 +78,9 @@ GET /api/posts ──▶ proxy ──라운드로빈──▶ community_back_3 �
 ## 7. 직접 확인하기
 
 ```bash
-docker exec community_redis redis-cli --scan --pattern 'session:*'      # 발급된 세션
-docker exec community_redis redis-cli --scan --pattern 'user_sessions:*'
-docker exec community_redis redis-cli TTL session:<sid>                 # 남은 초
-docker exec community_redis redis-cli GET session:<sid>                 # 사용자 JSON
+docker exec community-redis redis-cli --scan --pattern 'session:*'      # 발급된 세션
+docker exec community-redis redis-cli --scan --pattern 'user_sessions:*'
+docker exec community-redis redis-cli TTL session:<sid>                 # 남은 초
+docker exec community-redis redis-cli GET session:<sid>                 # 사용자 JSON
 ```
 로그인 → 위 명령으로 키 생성 확인 → 로그아웃 → 키 삭제 확인 순으로 따라 해 보면 흐름을 볼 수 있다.
